@@ -157,9 +157,10 @@ local function whisper(wavPath, done, failed)
   local ctx = tostring(math.min(1500, math.max(MIN_CTX, math.ceil(secs * 50) + 64)))
   local args = { "-s", "--max-time", "60", URL,
                  "-F", "file=@" .. wavPath, "-F", "response_format=text",
-                 "-F", "language=" .. LANGUAGE, "-F", "audio_ctx=" .. ctx }
+                 "--form-string", "language=" .. LANGUAGE, "-F", "audio_ctx=" .. ctx }
   if VOCAB_PROMPT ~= "" then
-    table.insert(args, "-F"); table.insert(args, "prompt=" .. VOCAB_PROMPT)
+    -- --form-string: sent as plain text (with -F, a value starting with @ or < would read a file)
+    table.insert(args, "--form-string"); table.insert(args, "prompt=" .. VOCAB_PROMPT)
   end
   hs.task.new(CURL, function(code, out, err)
     if code ~= 0 or (out or ""):match('^%s*{%s*"error"') then
@@ -432,6 +433,8 @@ end
 
 function VF.start()
   hs.fs.mkdir(DIR)
+  -- lets install.sh reload Parole after an update (open hammerspoon://parole-reload); it can only reload
+  hs.urlevent.bind("parole-reload", function() hs.reload() end)
   loadHistory()
   VF.menu = hs.menubar.new()
   local icon = hs.image.imageFromName("NSTouchBarAudioInputTemplate")

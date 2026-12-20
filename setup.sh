@@ -4,6 +4,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIR="$HOME/.local/share/parole"
 MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
+MODEL_SHA256="394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 step() { printf "\n\033[1m▸ %s\033[0m\n" "$1"; }
 
 step "Checking your Mac"
@@ -37,7 +38,17 @@ if [ ! -x "$DIR/bin/whisper-server" ]; then
 fi
 
 step "Downloading the speech model (547 MB, once)"
-[ -f "$DIR/ggml-large-v3-turbo-q5_0.bin" ] || curl -L --fail -o "$DIR/ggml-large-v3-turbo-q5_0.bin" "$MODEL_URL"
+MODEL="$DIR/ggml-large-v3-turbo-q5_0.bin"
+if [ ! -f "$MODEL" ]; then
+  curl -L --fail -o "$MODEL.part" "$MODEL_URL" || { echo "  Download failed: check your internet connection and run ./setup.sh again."; exit 1; }
+  mv "$MODEL.part" "$MODEL"
+fi
+# fingerprint of the official file (as published by Hugging Face): refuse anything else
+if [ "$(shasum -a 256 "$MODEL" | cut -d' ' -f1)" != "$MODEL_SHA256" ]; then
+  echo "  The downloaded model does not match the official one. Deleted; run ./setup.sh again."
+  rm -f "$MODEL"; exit 1
+fi
+echo "  Model verified."
 
 step "Creating your personal settings"
 if [ ! -f "$DIR/config.lua" ]; then

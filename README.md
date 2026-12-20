@@ -67,7 +67,7 @@ Parole connects three free, open-source tools:
 | The brain | **[whisper.cpp](https://github.com/ggml-org/whisper.cpp)** + the **Whisper large-v3-turbo** model (by OpenAI) | Turns your voice into text, on your Mac's graphics chip |
 | The hands | **[Hammerspoon](https://www.hammerspoon.org)** | Watches the fn key, shows the "Listening…" bubble and pastes the text |
 
-The model stays loaded in memory (a small local server, reachable only from your own Mac) so each dictation only costs the transcription itself.
+The model stays loaded in memory (a small local server, reachable only from your own Mac, which refuses any request coming from a web page) so each dictation only costs the transcription itself.
 
 ### Why it's fast
 
@@ -87,6 +87,11 @@ Everything is in `~/.local/share/parole/` on your Mac:
 Nothing is ever sent over the internet.
 
 ---
+
+## If it feels slow
+
+- **Low Power Mode** (often switched on automatically when the battery is low) slows the graphics chip down, and Parole with it: about 4× slower. Plug in your Mac or turn it off in System Settings → Battery.
+- The very first dictation after starting the Mac takes a few extra seconds while the model loads.
 
 ## Files in this repo
 

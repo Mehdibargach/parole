@@ -1,17 +1,46 @@
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 9ef0205..b87765d 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -740,9 +740,19 @@ int main(int argc, char ** argv) {
+     state.store(SERVER_STATE_READY);
+ 
+ 
+-    svr->set_default_headers({{"Server", "whisper.cpp"},
+-                             {"Access-Control-Allow-Origin", "*"},
+-                             {"Access-Control-Allow-Headers", "content-type, authorization"}});
++    // [parole] no CORS headers: web pages must not be able to read this local server's answers
++    svr->set_default_headers({{"Server", "whisper.cpp"}});
++
++    // [parole] browsers always send an Origin header, local tools (curl, Parole) never do:
++    // refuse anything coming from a web page, and refuse /load (it swaps the model from a path)
++    svr->set_pre_routing_handler([](const Request & req, Response & res) {
++        if (req.has_header("Origin") || req.path.find("/load") != std::string::npos) {
++            res.status = 403;
++            res.set_content("{\"error\":\"forbidden\"}", "application/json");
++            return Server::HandlerResponse::Handled;
++        }
++        return Server::HandlerResponse::Unhandled;
++    });
+ 
+     std::string const default_content = R"(
+     <html>
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 5979ba0..166be13 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -6989,6 +6989,10 @@
-             return -2;
+@@ -6990,6 +6990,10 @@ int whisper_full_with_state(
          }
      }
-+
+ 
 +    // [parole] same encoder window for detection and transcription
 +    state->exp_n_audio_ctx = params.audio_ctx;
 +    int parole_encoded_seek = -1; // [parole] seek whose encoder output is already in the state
- 
++
      // auto-detect language if not specified
      if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
-@@ -7005,13 +7009,29 @@
+         std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+@@ -7005,13 +7009,29 @@ int whisper_full_with_state(
          // if the offset is outside of the audio fall back to 0 and let the "input is too short" check below handle it
          const int lang_offset_ms = (params.offset_ms >= 0 && params.offset_ms/10 < state->mel.n_len_org) ? params.offset_ms : 0;
  
@@ -42,7 +71,7 @@
  
          WHISPER_LOG_INFO("%s: auto-detected language: %s (p = %f)\n", __func__, params.language, probs[whisper_lang_id(params.language)]);
          if (params.detect_language) {
-@@ -7219,10 +7239,13 @@
+@@ -7219,10 +7239,13 @@ int whisper_full_with_state(
          }
  
          // encode audio features starting at offset seek

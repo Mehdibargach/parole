@@ -1,0 +1,7 @@
+.DS_Store
+*.wav
+*.bin
+history.*
+config.lua
+src/
+bin/

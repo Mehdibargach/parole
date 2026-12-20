@@ -1,0 +1,59 @@
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -6989,6 +6989,10 @@
+             return -2;
+         }
+     }
++
++    // [parole] same encoder window for detection and transcription
++    state->exp_n_audio_ctx = params.audio_ctx;
++    int parole_encoded_seek = -1; // [parole] seek whose encoder output is already in the state
+ 
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
+@@ -7005,13 +7009,29 @@
+         // if the offset is outside of the audio fall back to 0 and let the "input is too short" check below handle it
+         const int lang_offset_ms = (params.offset_ms >= 0 && params.offset_ms/10 < state->mel.n_len_org) ? params.offset_ms : 0;
+ 
+-        const auto lang_id = whisper_lang_auto_detect_internal(ctx, state, lang_offset_ms, params.n_threads, probs.data(), params.abort_callback, params.abort_callback_user_data);
++        auto lang_id = whisper_lang_auto_detect_internal(ctx, state, lang_offset_ms, params.n_threads, probs.data(), params.abort_callback, params.abort_callback_user_data);
+         if (lang_id < 0) {
+             WHISPER_LOG_ERROR("%s: failed to auto-detect language\n", __func__);
+             return -3;
+         }
++        // [parole] PAROLE_LANGS="en,fr" -> only choose among these languages (short clips are often misdetected)
++        if (const char * allowed = getenv("PAROLE_LANGS")) {
++            const std::string list = allowed;
++            int best = -1;
++            size_t start = 0;
++            while (start < list.size()) {
++                size_t end = list.find(',', start);
++                if (end == std::string::npos) end = list.size();
++                const std::string code = list.substr(start, end - start);
++                const int id = code.empty() ? -1 : whisper_lang_id(code.c_str());
++                if (id >= 0 && (best < 0 || probs[id] > probs[best])) best = id;
++                start = end + 1;
++            }
++            if (best >= 0) lang_id = best;
++        }
+         state->lang_id = lang_id;
+         params.language = whisper_lang_str(lang_id);
++        parole_encoded_seek = lang_offset_ms/10; // [parole] reuse this encode below
+ 
+         WHISPER_LOG_INFO("%s: auto-detected language: %s (p = %f)\n", __func__, params.language, probs[whisper_lang_id(params.language)]);
+         if (params.detect_language) {
+@@ -7219,10 +7239,13 @@
+         }
+ 
+         // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
++        // [parole] skip it when language detection just encoded this exact window
++        if (seek != parole_encoded_seek &&
++            !whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
+             WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;
+         }
++        parole_encoded_seek = -1;
+ 
+         // if there is a very short audio segment left to process, we remove any past prompt since it tends
+         // to confuse the decoder and often make it repeat or hallucinate stuff

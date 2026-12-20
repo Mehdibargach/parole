@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parole: History</title>
+<style>
+  :root {
+    --bg: #f6f5f3; --card: #ffffff; --ink: #1c1c1e; --muted: #8a8a8e; --line: #e6e4e0;
+    --accent: #e5484d; --accent-soft: #fdecec; --warn: #b25e09; --warn-soft: #fff4e0; --chip: #f0efec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161617; --card: #212123; --ink: #f2f2f3; --muted: #8e8e93; --line: #2e2e31;
+      --accent: #ff6369; --accent-soft: #3a1e20; --warn: #ffb547; --warn-soft: #3a2a12; --chip: #2c2c2f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; -webkit-font-smoothing: antialiased; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 22px 28px 14px; border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-right: 8px; transform: translateY(-2px); }
+  .stats { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .search { margin-top: 14px; position: relative; }
+  .search input { width: 100%; padding: 9px 12px 9px 34px; font: inherit; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; outline: none; }
+  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  main { padding: 6px 28px 40px; }
+  .day { margin: 22px 0 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .entry { display: grid; grid-template-columns: 62px 1fr auto; gap: 14px; align-items: start;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
+  .time { white-space: nowrap; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .text { white-space: pre-wrap; word-wrap: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
+  .meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 11.5px; color: var(--muted); background: var(--chip); border-radius: 6px; padding: 1px 7px; }
+  .failed .text { color: var(--warn); font-weight: 500; }
+  .failed { background: var(--warn-soft); border-color: transparent; }
+  button { font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ink); background: var(--chip);
+    border: 0; border-radius: 8px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  button:hover { filter: brightness(0.96); }
+  button.done { background: var(--accent-soft); color: var(--accent); }
+  button.retry { background: var(--warn); color: #fff; }
+  mark { background: var(--accent-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .empty { text-align: center; color: var(--muted); margin-top: 80px; }
+  .empty b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1><span class="dot"></span>Parole</h1>
+    <div class="stats" id="stats"></div>
+  </div>
+  <div class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search your dictations" autocomplete="off" autofocus>
+  </div>
+</header>
+<main id="list"></main>
+
+<script>
+  let DATA = __DATA__;
+  const $list = document.getElementById("list");
+  const $q = document.getElementById("q");
+  const $stats = document.getElementById("stats");
+
+  const fold = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const esc = s => (s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const words = s => (s || "").trim().split(/\s+/).filter(Boolean).length;
+
+  function dayLabel(d) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const that = new Date(d); that.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - that) / 86400000);
+    if (diff === 0) return "Today";
+    if (diff === 1) return "Yesterday";
+    return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric",
+      year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  }
+
+  // highlight the search words inside already-escaped text (accent-insensitive)
+  function highlight(text, query) {
+    const safe = esc(text);
+    if (!query) return safe;
+    const f = fold(safe);
+    const q = fold(query);
+    let out = "", i = 0, at;
+    while ((at = f.indexOf(q, i)) !== -1) {
+      out += safe.slice(i, at) + "<mark>" + safe.slice(at, at + q.length) + "</mark>";
+      i = at + q.length;
+    }
+    return out + safe.slice(i);
+  }
+
+  function render() {
+    const query = $q.value.trim();
+    const items = DATA.filter(e => !query || fold(e.text).includes(fold(query)));
+    const ok = DATA.filter(e => e.status !== "failed");
+    $stats.textContent = `${ok.length} dictation${ok.length === 1 ? "" : "s"} · ${ok.reduce((n, e) => n + words(e.text), 0).toLocaleString("en-US")} words`;
+
+    if (!DATA.length) {
+      $list.innerHTML = `<div class="empty"><b>Nothing here yet</b>Hold fn and speak: every dictation is saved here.</div>`;
+      return;
+    }
+    if (!items.length) {
+      $list.innerHTML = `<div class="empty"><b>No match</b>Nothing you dictated contains “${esc(query)}”.</div>`;
+      return;
+    }
+
+    let html = "", lastDay = "";
+    for (const e of items) {
+      const d = new Date(e.ts * 1000);
+      const day = dayLabel(d);
+      if (day !== lastDay) { html += `<div class="day">${day}</div>`; lastDay = day; }
+      const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      const chips = [e.app, e.secs ? `${Math.round(e.secs)} s` : ""].filter(Boolean)
+        .map(c => `<span class="chip">${esc(String(c))}</span>`).join("");
+      if (e.status === "failed") {
+        html += `<div class="entry failed"><div class="time">${time}</div>
+          <div><div class="text">Not transcribed. Your audio is saved.</div><div class="meta">${chips}</div></div>
+          <button class="retry" data-retry="${esc(e.id)}">Retry</button></div>`;
+      } else {
+        html += `<div class="entry"><div class="time">${time}</div>
+          <div><div class="text">${highlight(e.text, query)}</div><div class="meta">${chips}</div></div>
+          <button data-copy="${esc(e.id)}">Copy</button></div>`;
+      }
+    }
+    $list.innerHTML = html;
+  }
+
+  $list.addEventListener("click", ev => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.copy) {
+      window.webkit.messageHandlers.parole.postMessage({ action: "copy", id: b.dataset.copy });
+      b.textContent = "Copied"; b.classList.add("done");
+      setTimeout(() => { b.textContent = "Copy"; b.classList.remove("done"); }, 1300);
+    } else if (b.dataset.retry) {
+      window.webkit.messageHandlers.parole.postMessage({ action: "retry", id: b.dataset.retry });
+      b.textContent = "Working…"; b.disabled = true;
+    }
+  });
+
+  $q.addEventListener("input", render);
+  window.setData = d => { DATA = d; render(); };
+  render();
+</script>
+</body>
+</html>
